@@ -24,3 +24,7 @@ logs
 !.env.example
 
 .wrangler
+
+# Migration temporary artifacts
+d1-import.sql
+failed-photos.json
