@@ -1,6 +1,7 @@
 import type { Photo } from '~~/server/utils/drizzle'
 import { blob } from '@nuxthub/blob'
 import { db } from '@nuxthub/db'
+import { GALLERY_MAX_BYTES, GALLERY_WIDTHS, getGalleryDerivativeKey, isGalleryWebp } from '~~/shared/utils/gallery-derivatives'
 import { purgeGalleryCache } from '../../utils/cache'
 
 interface UploadFile {
@@ -79,6 +80,7 @@ export default eventHandler(async (event) => {
     .filter((result): result is PromiseFulfilledResult<UploadResultSuccess> => result.status === 'fulfilled' && result.value.success)
     .map(result => result.value)
 
+  const galleryDerivatives: number[] = []
   if (successfulUploads.length > 0) {
     const fileEntry = successfulUploads.reduce<Partial<Photo>>((acc, upload) => {
       acc[upload.type] = upload.pathname
@@ -130,6 +132,23 @@ export default eventHandler(async (event) => {
       }
 
       const photoId = newPhoto[0]!.id
+      if (newPhoto[0]!.hidden === false) {
+        for (const width of GALLERY_WIDTHS) {
+          const file = formData.get(`gallery${width}`)
+          const key = getGalleryDerivativeKey(photoId, width)
+          if (!key || !(file instanceof File) || file.type !== 'image/webp' || file.size > GALLERY_MAX_BYTES[width])
+            continue
+          try {
+            if (!isGalleryWebp(new Uint8Array(await file.arrayBuffer()), width))
+              continue
+            await blob.put(key, file, { access: 'private', contentType: 'image/webp' })
+            galleryDerivatives.push(width)
+          }
+          catch {
+            // Unlike originals, these can be recreated after a transient write failure.
+          }
+        }
+      }
       await processPhotoTags(photoId, photoEntry.tags)
       await purgeGalleryCache(event)
     }
@@ -155,6 +174,7 @@ export default eventHandler(async (event) => {
   return {
     success: successfulUploads.length > 0,
     uploaded: successfulUploads,
+    galleryDerivatives,
     errors: errors.length > 0 ? errors : undefined,
   }
 })
