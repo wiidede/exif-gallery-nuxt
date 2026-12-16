@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { CompressMultiResultOption } from '~/utils/compress'
 import pLimit from 'p-limit'
+import { appendGalleryDerivatives } from '~/utils/gallery-derivative-upload'
 
 interface FileEntry {
   id: number
@@ -33,6 +34,7 @@ const pStore = usePhotosStore()
 const photosStore = pStore.photosStore
 
 const uploadLimit = pLimit(4)
+const derivativeLimit = pLimit(2)
 async function upload(fileEntry: FileEntry) {
   fileEntry.uploadLoading = true
   setFile(fileEntry)
@@ -75,8 +77,13 @@ async function upload(fileEntry: FileEntry) {
   })
 
   try {
+    // Make variants from the original in the browser, never at request time.
+    await derivativeLimit(() => appendGalleryDerivatives(formData, fileEntry.file)).catch(() => {
+      // Unsupported encoders must not block a normal photo upload.
+    })
     const response = await uploadLimit(() => $fetch<{
       success: boolean
+      galleryDerivatives?: number[]
     }>('/api/photos/upload', {
       method: 'POST',
       body: formData,
@@ -84,6 +91,8 @@ async function upload(fileEntry: FileEntry) {
 
     if (response.success) {
       toast.success(`上传成功 ${fileEntry.photo.title || ''}`, { description: fileEntry.file.name })
+      if (response.galleryDerivatives?.length !== 2)
+        toast.warning('相册缩略图未全部生成', { description: fileEntry.file.name })
       const index = files.value.findIndex(f => f.id === fileEntry.id)
       if (index !== -1) {
         files.value.splice(index, 1)

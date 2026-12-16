@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Prepare private, upload-ready WebP files for the live portfolio pilot. No remote writes."""
+
+import argparse
+import concurrent.futures
+import json
+import re
+import subprocess
+import tempfile
+from html.parser import HTMLParser
+from pathlib import Path
+
+PORTFOLIO = 'https://cigatang.xyz'
+MYSHOTS = 'https://myshots.cigatang.xyz'
+PREFIX = 'gallery-derivatives-v1'
+WIDTHS = {480: 80_000, 960: 160_000}
+ID = re.compile(r'^[a-zA-Z0-9_-]{1,48}$')
+NAME = r'Image-[a-zA-Z0-9_-]{1,48}-(?:jpeg\.jpg|avif\.avif|webp\.webp)'
+PHOTO = re.compile(r'/api/photos/image\?name=(' + NAME + r')(?=&)')
+
+
+class GalleryPage(HTMLParser):
+    def __init__(self, html):
+        super().__init__()
+        self.images, self.chapters = set(), set()
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == 'img':
+            self.images.update(PHOTO.findall(attrs.get('src', '')))
+            self.images.update(PHOTO.findall(attrs.get('srcset', '')))
+        if tag == 'a':
+            url = attrs.get('href', '')
+            if re.fullmatch(r'/zh/gallery/g318-(?:prologue|epilogue|day-\d{2})', url):
+                self.chapters.add(url)
+
+
+def fetch(url, target=None):
+    args = ['curl', '-fsS', '--proto', '=https', '--retry', '1', '--max-time', '40',
+            '--max-filesize', '60000000', url]
+    if target is not None:
+        args += ['-o', str(target)]
+    return subprocess.check_output(args)
+
+
+def public_catalog():
+    keys = {}
+    for offset in range(0, 4000, 400):
+        page = json.loads(fetch(f'{MYSHOTS}/api/photos?limit=400&offset={offset}'))
+        rows = page['data']
+        for row in rows:
+            photo_id = row.get('id')
+            if row.get('hidden') is not False or not isinstance(photo_id, str) or not ID.fullmatch(photo_id):
+                continue
+            for fmt in ('webp', 'avif', 'jpeg'):
+                name = row.get(fmt)
+                if isinstance(name, str) and re.fullmatch(NAME, name):
+                    keys[name] = photo_id
+        if page.get('hasMore') is False:
+            return keys
+        if len(rows) != 400 or page.get('hasMore') is not True:
+            raise RuntimeError('Incomplete MyShots catalog')
+    raise RuntimeError('Catalog is larger than the pilot safety limit')
+
+
+def prepare(name, photo_id, output, temp):
+    path = temp / name
+    fetch(f'{MYSHOTS}/photos/{name}', path)
+    stats = {'originalBytes': path.stat().st_size, 'variants': {}}
+    target = output / PREFIX / photo_id
+    target.mkdir(parents=True, mode=0o700)
+    for width, budget in WIDTHS.items():
+        file = target / f'{width}.webp'
+        for q in (80, 75, 70, 64, 58, 52, 46, 40, 34, 28):
+            subprocess.run(['magick', '-limit', 'thread', '1', str(path) + '[0]',
+                            '-auto-orient', '-resize', f'{width}x4096>', '-strip',
+                            '-define', 'webp:method=4', '-quality', str(q), str(file)], check=True)
+            if file.stat().st_size <= budget:
+                break
+        fmt, w, h = subprocess.check_output(['magick', 'identify', '-format', '%m %w %h', str(file)], text=True).split()
+        if fmt != 'WEBP' or not 0 < int(w) <= width or not 0 < int(h) <= 4096 or file.stat().st_size > budget:
+            file.unlink()
+            raise RuntimeError(f'No in-budget WebP for {photo_id} at {width}')
+        stats['variants'][str(width)] = {'width': int(w), 'height': int(h), 'bytes': file.stat().st_size}
+    path.unlink()
+    return photo_id, stats
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('--output', type=Path, required=True, help='New private output directory; never put it in Git')
+    cli.add_argument('--g318-chapters', action='store_true', help='Also traverse all 23 published G318 chapter pages')
+    args = cli.parse_args()
+
+    pages = [GalleryPage(fetch(PORTFOLIO + path).decode()) for path in ('/zh/gallery', '/zh/gallery/g318')]
+    if args.g318_chapters:
+        chapter_urls = pages[1].chapters
+        if len(chapter_urls) != 23:
+            raise RuntimeError('Expected 23 published G318 chapters')
+        for url in sorted(chapter_urls):
+            pages.append(GalleryPage(fetch(PORTFOLIO + url).decode()))
+
+    names = set.union(*(page.images for page in pages))
+    keys = public_catalog()
+    if not names or names - keys.keys():
+        raise RuntimeError('One or more page images are no longer in the verified public catalog')
+    by_id = {keys[name]: name for name in sorted(names)}
+    if len(by_id) > 250:
+        raise RuntimeError('Too many photos for the pilot')
+    args.output.mkdir(mode=0o700)
+    with tempfile.TemporaryDirectory(prefix='gallery-originals-') as temp, concurrent.futures.ThreadPoolExecutor(4) as pool:
+        results = dict(pool.map(lambda row: prepare(row[1], row[0], args.output, Path(temp)), by_id.items()))
+    (args.output / 'manifest.json').write_text(json.dumps(results, indent=2) + '\n')
+    print(f'{len(results)} photos, {2 * len(results)} variants, '
+          f'{sum(v["bytes"] for p in results.values() for v in p["variants"].values()):,} derivative bytes.')
+    print('Prepared only. No Cloudflare or original changes.')
+
+
+if __name__ == '__main__':
+    main()
