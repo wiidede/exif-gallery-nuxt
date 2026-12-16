@@ -71,3 +71,34 @@ export const photoTag = sqliteTable('photo_tags', {
   index('idx_photo_tags_photo_id').on(table.photoId),
   index('idx_photo_tags_tag_id_photo_id').on(table.tagId, table.photoId),
 ])
+
+export const album = sqliteTable('albums', {
+  id: text('id').primaryKey().$defaultFn(() => createCuid(8)),
+  slug: text('slug').notNull().unique(),
+  title: text('title').notNull(),
+  subhead: text('subhead'),
+  description: text('description'),
+  locationName: text('location_name'),
+  parentId: text('parent_id'),
+  sortOrder: integer('sort_order').notNull().default(0),
+  coverPhotoId: text('cover_photo_id'),
+  durationDays: integer('duration_days'),
+  distanceKm: real('distance_km'),
+  isPublic: integer('is_public', { mode: 'boolean' }).notNull().default(true),
+  createdAt: integer('created_at', { mode: 'timestamp' }).default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).default(sql`CURRENT_TIMESTAMP`),
+}, table => [
+  index('idx_albums_parent_id').on(table.parentId),
+  index('idx_albums_public_order').on(table.isPublic, table.sortOrder),
+])
+
+export const albumPhoto = sqliteTable('album_photos', {
+  albumId: text('album_id').notNull().references(() => album.id, { onDelete: 'cascade' }),
+  photoId: text('photo_id').notNull().references(() => photo.id, { onDelete: 'cascade' }),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: integer('created_at', { mode: 'timestamp' }).default(sql`CURRENT_TIMESTAMP`),
+}, table => [
+  primaryKey({ columns: [table.albumId, table.photoId] }),
+  index('idx_album_photos_album_order').on(table.albumId, table.sortOrder),
+  index('idx_album_photos_photo_id').on(table.photoId),
+])

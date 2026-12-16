@@ -34,7 +34,7 @@ export default defineEventHandler((event) => {
     setHeader(event, 'Vary', 'Origin')
     setHeader(event, 'Access-Control-Allow-Methods', 'GET, OPTIONS')
     setHeader(event, 'Access-Control-Allow-Headers', 'Content-Type, Authorization')
-    setHeader(event, 'Access-Control-Max-Age', '86400')
+    setHeader(event, 'Access-Control-Max-Age', 86400)
   }
 
   if (event.method === 'OPTIONS') {

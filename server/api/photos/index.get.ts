@@ -15,6 +15,7 @@ export default eventHandler(async (event) => {
     camera,
     lens,
     search,
+    album: albumSlug,
   } = query
 
   const requestedLimit = Number(limit)
@@ -76,6 +77,23 @@ export default eventHandler(async (event) => {
   const orderExpression = order === 'asc' ? asc(orderColumn) : desc(orderColumn)
   const photoConditions = conditions.length > 0 ? and(...conditions) : undefined
   const queryLimit = limitNum + 1
+
+  if (albumSlug) {
+    const albumId = await db.query.album.findFirst({
+      where: and(eq(schema.album.slug, String(albumSlug)), eq(schema.album.isPublic, true)),
+      columns: { id: true },
+    })
+    if (!albumId)
+      return { data: [], hasMore: false, limit: limitNum, offset: offsetNum }
+    const rows = await db.select({ photo: schema.photo })
+      .from(schema.albumPhoto)
+      .innerJoin(schema.photo, eq(schema.albumPhoto.photoId, schema.photo.id))
+      .where(and(eq(schema.albumPhoto.albumId, albumId.id), eq(schema.photo.hidden, false), photoConditions))
+      .orderBy(asc(schema.albumPhoto.sortOrder), orderExpression)
+      .limit(queryLimit)
+      .offset(offsetNum)
+    return { data: rows.slice(0, limitNum).map(row => row.photo), hasMore: rows.length > limitNum, limit: limitNum, offset: offsetNum }
+  }
 
   if (tag) {
     // 标量 tag 是一个完整标签；只有重复的 tag 参数才表示多标签筛选。
