@@ -26,7 +26,7 @@ export default eventHandler(async (event) => {
   const offsetNum = Number.isFinite(requestedOffset)
     ? Math.max(Math.trunc(requestedOffset), 0)
     : 0
-  const conditions = [eq(schema.photo.hidden, false)]
+  const conditions = []
 
   // 相机筛选：格式为 "make|model" 或 "make"
   if (camera) {
@@ -73,7 +73,7 @@ export default eventHandler(async (event) => {
     ? schema.photo.createdAt
     : schema.photo.takenAt
   const orderExpression = order === 'asc' ? asc(orderColumn) : desc(orderColumn)
-  const photoConditions = conditions.length > 0 ? and(...conditions) : undefined
+  const photoConditions = and(eq(schema.photo.hidden, false), ...conditions)
   const queryLimit = limitNum + 1
 
   if (albumSlug) {
