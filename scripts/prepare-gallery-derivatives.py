@@ -4,6 +4,7 @@
 import argparse
 import concurrent.futures
 import json
+import shutil
 import re
 import subprocess
 import tempfile
@@ -37,7 +38,7 @@ class GalleryPage(HTMLParser):
 
 
 def fetch(url, target=None):
-    args = ['curl', '-fsS', '--proto', '=https', '--retry', '1', '--max-time', '40',
+    args = ['curl', '-fsS', '--proto', '=https', '--retry', '2', '--max-time', '180',
             '--max-filesize', '60000000', url]
     if target is not None:
         args += ['-o', str(target)]
@@ -72,13 +73,14 @@ def prepare(name, photo_id, output, temp):
     target.mkdir(parents=True, mode=0o700)
     for width, budget in WIDTHS.items():
         file = target / f'{width}.webp'
-        for q in (80, 75, 70, 64, 58, 52, 46, 40, 34, 28):
-            subprocess.run(['magick', '-limit', 'thread', '1', str(path) + '[0]',
+        for q in (80, 75, 70, 64, 58, 52, 46, 40, 34, 28, 20, 12):
+            subprocess.run([shutil.which('magick') or 'convert', '-limit', 'thread', '1', str(path) + '[0]',
                             '-auto-orient', '-resize', f'{width}x4096>', '-strip',
                             '-define', 'webp:method=4', '-quality', str(q), str(file)], check=True)
             if file.stat().st_size <= budget:
                 break
-        fmt, w, h = subprocess.check_output(['magick', 'identify', '-format', '%m %w %h', str(file)], text=True).split()
+        identify = ['magick', 'identify'] if shutil.which('magick') else ['identify']
+        fmt, w, h = subprocess.check_output(identify + ['-format', '%m %w %h', str(file)], text=True).split()
         if fmt != 'WEBP' or not 0 < int(w) <= width or not 0 < int(h) <= 4096 or file.stat().st_size > budget:
             file.unlink()
             raise RuntimeError(f'No in-budget WebP for {photo_id} at {width}')
@@ -91,7 +93,17 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--output', type=Path, required=True, help='New private output directory; never put it in Git')
     cli.add_argument('--g318-chapters', action='store_true', help='Also traverse all 23 published G318 chapter pages')
+    cli.add_argument('--all-public', action='store_true', help='Prepare every verified public photo, including older uploads')
     args = cli.parse_args()
+
+    if args.all_public:
+        keys = public_catalog()
+        by_id = {}
+        for name, photo_id in keys.items():
+            by_id.setdefault(photo_id, name)
+        if not by_id:
+            raise RuntimeError('No public photos')
+        return generate(args.output, by_id)
 
     pages = [GalleryPage(fetch(PORTFOLIO + path).decode()) for path in ('/zh/gallery', '/zh/gallery/g318')]
     if args.g318_chapters:
@@ -108,10 +120,25 @@ def main():
     by_id = {keys[name]: name for name in sorted(names)}
     if len(by_id) > 250:
         raise RuntimeError('Too many photos for the pilot')
-    args.output.mkdir(mode=0o700)
-    with tempfile.TemporaryDirectory(prefix='gallery-originals-') as temp, concurrent.futures.ThreadPoolExecutor(4) as pool:
-        results = dict(pool.map(lambda row: prepare(row[1], row[0], args.output, Path(temp)), by_id.items()))
-    (args.output / 'manifest.json').write_text(json.dumps(results, indent=2) + '\n')
+    generate(args.output, by_id)
+
+
+def generate(output, by_id):
+    output.mkdir(mode=0o700)
+    results = {}
+    with tempfile.TemporaryDirectory(prefix='gallery-originals-') as temp, concurrent.futures.ThreadPoolExecutor(6) as pool:
+        jobs = [pool.submit(prepare, name, pid, output, Path(temp)) for pid, name in by_id.items()]
+        for job in concurrent.futures.as_completed(jobs):
+            try:
+                pid, stats = job.result()
+                results[pid] = stats
+                if len(results) % 25 == 0:
+                    print(len(results), 'prepared', flush=True)
+            except Exception as error:
+                print(type(error).__name__, flush=True)
+    if len(results) != len(by_id):
+        raise RuntimeError(f'Incomplete coverage: {len(results)}/{len(by_id)}')
+    (output / 'manifest.json').write_text(json.dumps(results, indent=2) + '\n')
     print(f'{len(results)} photos, {2 * len(results)} variants, '
           f'{sum(v["bytes"] for p in results.values() for v in p["variants"].values()):,} derivative bytes.')
     print('Prepared only. No Cloudflare or original changes.')
