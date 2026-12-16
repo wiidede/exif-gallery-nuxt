@@ -1,31 +1,37 @@
 {
-	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "exif-gallery-nuxt",
-	"main": "./.output/server/index.mjs",
-	"compatibility_date": "2026-01-26",
-	"assets": {
-		"directory": "./.output/public/",
-		"binding": "ASSETS"
-	},
-	"observability": {
-		"enabled": true
-	},
-	"cache": {
-		"enabled": true
-	},
-	"r2_buckets": [
-		{
-			"binding": "BLOB",
-			"bucket_name": "shots-cigatang-xyz"
-		}
-	],
-	"d1_databases": [
-		{
-			"binding": "DB",
-			"database_name": "exif-gallery-nuxt",
-			"database_id": "d1ba4503-fedd-44a6-9faa-0d1f60f6e7bb",
-			"migrations_dir": "server/db/migrations/sqlite",
-			"migrations_table": "_hub_migrations"
-		}
-	]
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "exif-gallery-nuxt",
+  "main": "./.output/server/index.mjs",
+  "compatibility_date": "2026-01-26",
+  "routes": [
+    {
+      "pattern": "myshots.cigatang.xyz",
+      "custom_domain": true
+    }
+  ],
+  "assets": {
+    "directory": "./.output/public/",
+    "binding": "ASSETS"
+  },
+  "observability": {
+    "enabled": true
+  },
+  "cache": {
+    "enabled": true
+  },
+  "r2_buckets": [
+    {
+      "binding": "BLOB",
+      "bucket_name": "shots-cigatang-xyz"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "exif-gallery-nuxt",
+      "database_id": "d1ba4503-fedd-44a6-9faa-0d1f60f6e7bb",
+      "migrations_dir": "server/db/migrations/sqlite",
+      "migrations_table": "_hub_migrations"
+    }
+  ]
 }
