@@ -26,9 +26,7 @@ export default eventHandler(async (event) => {
   const offsetNum = Number.isFinite(requestedOffset)
     ? Math.max(Math.trunc(requestedOffset), 0)
     : 0
-  const conditions = []
-
-  // hidden 字段暂保留在数据库中兼容历史数据，但公开图库目前不启用隐藏功能。
+  const conditions = [eq(schema.photo.hidden, false)]
 
   // 相机筛选：格式为 "make|model" 或 "make"
   if (camera) {
@@ -88,7 +86,7 @@ export default eventHandler(async (event) => {
     const rows = await db.select({ photo: schema.photo })
       .from(schema.albumPhoto)
       .innerJoin(schema.photo, eq(schema.albumPhoto.photoId, schema.photo.id))
-      .where(and(eq(schema.albumPhoto.albumId, albumId.id), eq(schema.photo.hidden, false), photoConditions))
+      .where(and(eq(schema.albumPhoto.albumId, albumId.id), photoConditions))
       .orderBy(asc(schema.albumPhoto.sortOrder), orderExpression)
       .limit(queryLimit)
       .offset(offsetNum)
