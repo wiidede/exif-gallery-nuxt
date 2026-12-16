@@ -1,7 +1,9 @@
 # Gallery derivative pilot
 
 Run `python3 scripts/prepare-gallery-derivatives.py --output /private/path/pilot`
-on a machine with curl and ImageMagick. For all G318 chapter photos, add
+on a machine with curl and Pillow (with WebP support). Use `--all-public`
+for all visible MyShots photos, independent of which tiles render on the server.
+Compare the manifest IDs against a fresh public feed before uploading. For all G318 chapter photos, add
 `--g318-chapters`. This is a read-only production crawl: it intersects SSR
 image references with explicitly public MyShots rows, never stores API
 metadata, auto-orients and strips EXIF, and prepares 480 / 960px WebP outputs.

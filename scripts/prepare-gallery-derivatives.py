@@ -4,7 +4,6 @@
 import argparse
 import concurrent.futures
 import json
-import shutil
 import re
 import subprocess
 import tempfile
@@ -71,19 +70,26 @@ def prepare(name, photo_id, output, temp):
     stats = {'originalBytes': path.stat().st_size, 'variants': {}}
     target = output / PREFIX / photo_id
     target.mkdir(parents=True, mode=0o700)
+    from PIL import Image, ImageOps
+    with Image.open(path) as source:
+        original = ImageOps.exif_transpose(source).convert('RGB')
+    original.info.clear()
     for width, budget in WIDTHS.items():
         file = target / f'{width}.webp'
-        for q in (80, 75, 70, 64, 58, 52, 46, 40, 34, 28, 20, 12):
-            subprocess.run([shutil.which('magick') or 'convert', '-limit', 'thread', '1', str(path) + '[0]',
-                            '-auto-orient', '-resize', f'{width}x4096>', '-strip',
-                            '-define', 'webp:method=4', '-quality', str(q), str(file)], check=True)
+        for scale in (1, 0.85, 0.7, 0.5):
+            image = original.copy()
+            image.thumbnail((int(width * scale), int(width * 1.7 * scale)), Image.Resampling.LANCZOS)
+            for quality in (80, 72, 64, 54, 44):
+                image.save(file, 'WEBP', quality=quality, method=4)
+                if file.stat().st_size <= budget:
+                    break
             if file.stat().st_size <= budget:
                 break
-        identify = ['magick', 'identify'] if shutil.which('magick') else ['identify']
-        fmt, w, h = subprocess.check_output(identify + ['-format', '%m %w %h', str(file)], text=True).split()
-        if fmt != 'WEBP' or not 0 < int(w) <= width or not 0 < int(h) <= 4096 or file.stat().st_size > budget:
-            file.unlink()
-            raise RuntimeError(f'No in-budget WebP for {photo_id} at {width}')
+        with Image.open(file) as check:
+            check.load()
+            w, h = check.size
+            if check.format != 'WEBP' or w > width or h > 4096 or check.getexif() or file.stat().st_size > budget:
+                raise RuntimeError('Invalid WebP output')
         stats['variants'][str(width)] = {'width': int(w), 'height': int(h), 'bytes': file.stat().st_size}
     path.unlink()
     return photo_id, stats
