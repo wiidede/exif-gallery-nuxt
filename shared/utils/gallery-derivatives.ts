@@ -1,11 +1,11 @@
-export const GALLERY_WIDTHS = [480, 960] as const
+export const GALLERY_WIDTHS = [480, 960, 1600, 2048] as const
 export type GalleryWidth = typeof GALLERY_WIDTHS[number]
 
 export const GALLERY_DERIVATIVE_PREFIX = 'gallery-derivatives-v1/'
-export const GALLERY_MAX_BYTES: Record<GalleryWidth, number> = { 480: 80_000, 960: 160_000 }
+export const GALLERY_MAX_BYTES: Record<GalleryWidth, number> = { 480: 80_000, 960: 160_000, 1600: 350_000, 2048: 550_000 }
 
 export function getGalleryDerivativeKey(id: string, width: string | GalleryWidth) {
-  if (!/^[\w-]{1,48}$/.test(id) || !/^(?:480|960)$/.test(String(width)))
+  if (!/^[\w-]{1,48}$/.test(id) || !/^(?:480|960|1600|2048)$/.test(String(width)))
     return null
   return `${GALLERY_DERIVATIVE_PREFIX}${id}/${width}.webp`
 }
