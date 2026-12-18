@@ -67,3 +67,30 @@ If it is later made public, run the targeted prepare and publish steps for
 that photo. The viewer keeps its existing fallback until a verified marker
 is present. Hiding an already prepared photo revokes access without removing
 its private derivative bytes; deleting it cleans up bytes and marker.
+
+## Release the MyShots Worker before publishing historical assets
+
+For the production Worker `exif-gallery-nuxt` serving
+`myshots.cigatang.xyz`, use the root of this repository and production
+branch `main` in Cloudflare Workers Builds. The Build command is
+`pnpm build`; the Deploy command is `npx wrangler deploy`. The Nuxt
+build generates the Worker bundle and the Wrangler deploy redirect under
+`.wrangler/deploy/config.json`. It is not enough to run Wrangler on a fresh
+checkout before building.
+
+The repository association alone does not prove deployment. After a
+push to `main`, check the Workers Builds result, then confirm the new
+version is active in Deployments. If Cloudflare shows no build, distinguish
+a missing build trigger from a failed build by checking build history.
+If the build runs but fails, address the first concrete error in its log;
+do not change GitHub permissions simply because an old Worker is still
+active. The separate GitHub Actions D1 migration workflow is not evidence
+that Workers Builds published an active deployment. The Retina derivative
+routes do not require a database migration.
+
+With the pilot's image objects already staged, verify the four public
+1600/2048/2560/3200 WebP responses against the staged files. Publish the
+single pilot manifest only after they pass, then check the viewer selects
+a high-resolution image without changing list thumbnails. Keep the previous
+Worker version available for rollback and do not publish a batch until the
+pilot succeeds.
