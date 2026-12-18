@@ -10,7 +10,7 @@ registerHooks({
   },
 })
 
-const { getGalleryDerivativeKey, isGalleryDerivativePath, isGalleryWebp } = await import('../shared/utils/gallery-derivatives.ts')
+const { getGalleryDerivativeFit, getGalleryDerivativeKey, isGalleryDerivativePath, isGalleryWebp } = await import('../shared/utils/gallery-derivatives.ts')
 const { galleryDerivativeResponse, galleryDetailManifestResponse } = await import('../server/utils/gallery-derivative-response.ts')
 const realOnePixel = Buffer.from('UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoCAAIAAgA0JaQAA3AA/uuEAAA=', 'base64')
 assert.equal(isGalleryWebp(realOnePixel, 480), true)
@@ -107,3 +107,13 @@ visible = true
 assert.equal((await galleryDetailManifestResponse({ ...manifest, cache: undefined, getManifest: async () => null })).status, 404)
 assert.equal((await galleryDetailManifestResponse({ ...manifest, id: '../bad' })).status, 404)
 console.log('Exact Retina widths, manifest CORS, warm revocation, and absent manifest passed.')
+
+for (const width of [1600, 2048]) {
+  const fit = getGalleryDerivativeFit(2250, 4000, width)
+  assert.equal(Math.round(fit * 2250), width)
+  assert.ok(Math.round(fit * 4000) <= 4096)
+}
+assert.ok(Math.round(getGalleryDerivativeFit(2250, 4000, 2560) * 2250) < 2560)
+assert.ok(Math.round(getGalleryDerivativeFit(2700, 4800, 2560) * 2700) < 2560)
+assert.equal(getGalleryDerivativeFit(800, 1200, 1600), 1)
+console.log('9:16 portraits keep eligible HD widths; oversize variants do not upscale.')

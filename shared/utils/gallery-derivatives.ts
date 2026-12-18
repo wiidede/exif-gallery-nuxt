@@ -84,3 +84,8 @@ export function getGalleryDetailManifestKey(id: string) {
 export function galleryDetailWidths(value: unknown) {
   return Array.isArray(value) ? GALLERY_DETAIL_WIDTHS.filter(width => value.includes(width)) : []
 }
+
+export function getGalleryDerivativeFit(sourceWidth: number, sourceHeight: number, target: GalleryWidth) {
+  const maxHeight = target >= 1600 ? 4096 : target * 1.7
+  return Math.min(1, target / sourceWidth, maxHeight / sourceHeight)
+}

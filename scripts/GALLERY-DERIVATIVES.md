@@ -61,3 +61,9 @@ QA passes. The flag remains off in the draft.
    that conflict explicitly with an operator; do not force a replacement.
    After a second run or a retry, recompute available headroom. Separately
    confirm hide/revoke behavior and EN/ZH Retina viewer behavior.
+
+A photo uploaded while hidden intentionally has no published Retina marker.
+If it is later made public, run the targeted prepare and publish steps for
+that photo. The viewer keeps its existing fallback until a verified marker
+is present. Hiding an already prepared photo revokes access without removing
+its private derivative bytes; deleting it cleans up bytes and marker.
