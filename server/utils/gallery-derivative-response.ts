@@ -1,4 +1,4 @@
-import { GALLERY_MAX_BYTES, getGalleryDerivativeKey } from '~~/shared/utils/gallery-derivatives'
+import { GALLERY_MAX_BYTES, galleryDetailWidths, getGalleryDerivativeKey, getGalleryDetailManifestKey } from '~~/shared/utils/gallery-derivatives'
 
 const imageHeaders = { 'Content-Type': 'image/webp', 'X-Content-Type-Options': 'nosniff' }
 
@@ -12,7 +12,7 @@ export async function galleryDerivativeResponse(input: {
 }) {
   const { id, variant, origin, isPublic, getImage, cache } = input
   const width = variant === '480.webp' ? 480 : variant === '960.webp' ? 960
-    : variant === '1600.webp' ? 1600 : variant === '2048.webp' ? 2048 : undefined
+    : variant === '1600.webp' ? 1600 : variant === '2048.webp' ? 2048 : variant === '2560.webp' ? 2560 : variant === '3200.webp' ? 3200 : undefined
   const key = width && getGalleryDerivativeKey(id, width)
   const response = (body: ReadableStream | null, status = 200) => new Response(body, {
     status,
@@ -39,4 +39,33 @@ export async function galleryDerivativeResponse(input: {
     })).catch(() => {})
   }
   return response(image.stream())
+}
+
+export async function galleryDetailManifestResponse(input: {
+  id: string
+  isPublic: (id: string) => Promise<boolean>
+  getManifest: (key: string) => Promise<Blob | null>
+  origin?: string
+  cache?: Pick<Cache, 'match' | 'put'>
+}) {
+  const headers = { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': 'https://cigatang.xyz', 'X-Content-Type-Options': 'nosniff' }
+  const key = getGalleryDetailManifestKey(input.id)
+  if (!key || !await input.isPublic(input.id)) return new Response(null, { status: 404, headers })
+  const cacheKey = input.origin ? new Request(new URL('/_gallery-manifest-cache/' + key, input.origin)) : null
+  const hit = cacheKey && input.cache ? await input.cache.match(cacheKey).catch(() => undefined) : undefined
+  if (hit?.ok && hit.body) return new Response(hit.body, { headers: { ...headers, 'Content-Type': 'application/json' } })
+  const file = await input.getManifest(key)
+  if (!file || file.size > 128) return new Response(null, { status: 404, headers })
+  try {
+    const widths = galleryDetailWidths(JSON.parse(await file.text())?.widths)
+    if (widths.length) {
+      const response = Response.json({ widths }, { headers })
+      if (cacheKey && input.cache) {
+        await input.cache.put(cacheKey, Response.json({ widths }, { headers: { 'Cache-Control': 'public, max-age=60' } })).catch(() => {})
+      }
+      return response
+    }
+  }
+  catch { /* Invalid or incomplete marker: viewer stays on its standard cover. */ }
+  return new Response(null, { status: 404, headers })
 }

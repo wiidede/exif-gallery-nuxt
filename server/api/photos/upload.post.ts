@@ -1,7 +1,7 @@
 import type { Photo } from '~~/server/utils/drizzle'
 import { blob } from '@nuxthub/blob'
 import { db } from '@nuxthub/db'
-import { GALLERY_MAX_BYTES, GALLERY_WIDTHS, getGalleryDerivativeKey, isGalleryWebp } from '~~/shared/utils/gallery-derivatives'
+import { GALLERY_MAX_BYTES, GALLERY_WIDTHS, galleryDetailWidths, getGalleryDerivativeKey, getGalleryDetailManifestKey, isGalleryWebp } from '~~/shared/utils/gallery-derivatives'
 import { purgeGalleryCache } from '../../utils/cache'
 
 interface UploadFile {
@@ -147,6 +147,15 @@ export default eventHandler(async (event) => {
           catch {
             // Unlike originals, these can be recreated after a transient write failure.
           }
+        }
+        const manifestKey = getGalleryDetailManifestKey(photoId)
+        const widths = galleryDetailWidths(galleryDerivatives)
+        if (manifestKey && widths.length) {
+          try {
+            const manifest = new Blob([JSON.stringify({ widths })], { type: 'application/json' })
+            await blob.put(manifestKey, manifest, { access: 'private', contentType: 'application/json' })
+          }
+          catch { /* Without a committed marker the viewer uses standard images. */ }
         }
       }
       await processPhotoTags(photoId, photoEntry.tags)

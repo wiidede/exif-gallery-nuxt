@@ -11,7 +11,7 @@ registerHooks({
 })
 
 const { getGalleryDerivativeKey, isGalleryDerivativePath, isGalleryWebp } = await import('../shared/utils/gallery-derivatives.ts')
-const { galleryDerivativeResponse } = await import('../server/utils/gallery-derivative-response.ts')
+const { galleryDerivativeResponse, galleryDetailManifestResponse } = await import('../server/utils/gallery-derivative-response.ts')
 const realOnePixel = Buffer.from('UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoCAAIAAgA0JaQAA3AA/uuEAAA=', 'base64')
 assert.equal(isGalleryWebp(realOnePixel, 480), true)
 assert.equal(isGalleryWebp(realOnePixel.subarray(0, 23), 480), false)
@@ -70,7 +70,7 @@ assert.equal((await galleryDerivativeResponse({ ...input, variant: '960.webp' })
 assert.equal((await galleryDerivativeResponse({ ...input, variant: '768.webp' })).status, 404)
 assert.equal(contents.size, 1)
 stored = new Blob([realOnePixel], { type: 'image/webp' })
-for (const width of [1600, 2048]) {
+for (const width of [1600, 2048, 2560, 3200]) {
   const hd = { ...input, variant: `${width}.webp` }
   assert.equal(getGalleryDerivativeKey('abc_01', width), `gallery-derivatives-v1/abc_01/${width}.webp`)
   assert.equal((await galleryDerivativeResponse(hd)).status, 200)
@@ -80,3 +80,30 @@ for (const width of [1600, 2048]) {
 }
 assert.equal((await galleryDerivativeResponse({ ...input, variant: '02048.webp' })).status, 404)
 console.log('Derivative encoding bounds, fixed keys, no redirects, revocation on a warm edge cache, and missing variants passed.')
+
+const frame = Buffer.from(realOnePixel)
+frame.writeUInt16LE(3200, 26)
+assert.equal(isGalleryWebp(frame, 3200), true)
+assert.equal(isGalleryWebp(realOnePixel, 3200), false)
+assert.equal(isGalleryWebp(frame, 2560), false)
+let manifestRead = 0
+const manifest = {
+  ...input,
+  getManifest: async key => {
+    assert.equal(key, 'gallery-derivatives-v1/abc_01/manifest.json')
+    manifestRead++
+    return new Blob([JSON.stringify({ widths: [3200, 1600, 1600, 10000, '2048'] })])
+  },
+}
+const available = await galleryDetailManifestResponse(manifest)
+assert.deepEqual(await available.json(), { widths: [1600, 3200] })
+assert.equal(available.headers.get('Access-Control-Allow-Origin'), 'https://cigatang.xyz')
+assert.deepEqual(await (await galleryDetailManifestResponse(manifest)).json(), { widths: [1600, 3200] })
+assert.equal(manifestRead, 1)
+visible = false
+assert.equal((await galleryDetailManifestResponse(manifest)).status, 404)
+assert.equal(manifestRead, 1)
+visible = true
+assert.equal((await galleryDetailManifestResponse({ ...manifest, cache: undefined, getManifest: async () => null })).status, 404)
+assert.equal((await galleryDetailManifestResponse({ ...manifest, id: '../bad' })).status, 404)
+console.log('Exact Retina widths, manifest CORS, warm revocation, and absent manifest passed.')
