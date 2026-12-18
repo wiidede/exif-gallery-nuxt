@@ -1,4 +1,4 @@
-import { GALLERY_MAX_BYTES, GALLERY_WIDTHS, isGalleryWebp } from '~~/shared/utils/gallery-derivatives'
+import { GALLERY_MAX_BYTES, GALLERY_WIDTHS, getGalleryDerivativeFit, isGalleryWebp } from '~~/shared/utils/gallery-derivatives'
 
 async function encodeCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, quality: number) {
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', quality))
@@ -35,8 +35,9 @@ export async function appendGalleryDerivatives(formData: FormData, file: File) {
     if (!ctx)
       return
     for (const target of GALLERY_WIDTHS) {
-      const fit = Math.min(1, target / bitmap.width, target * 1.7 / bitmap.height)
-      for (const factor of [1, 0.8, 0.6, 0.4]) {
+      const fit = getGalleryDerivativeFit(bitmap.width, bitmap.height, target)
+      if (target >= 1600 && Math.round(bitmap.width * fit) < target) continue
+      for (const factor of target >= 1600 ? [1] : [1, 0.8, 0.6, 0.4]) {
         canvas.width = Math.max(1, Math.round(bitmap.width * fit * factor))
         canvas.height = Math.max(1, Math.round(bitmap.height * fit * factor))
         ctx.imageSmoothingQuality = 'high'

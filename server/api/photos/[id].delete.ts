@@ -1,7 +1,7 @@
 import { blob } from '@nuxthub/blob'
 import { db } from '@nuxthub/db'
 import { eq, inArray, sql } from 'drizzle-orm'
-import { GALLERY_WIDTHS, getGalleryDerivativeKey } from '~~/shared/utils/gallery-derivatives'
+import { GALLERY_WIDTHS, getGalleryDerivativeKey, getGalleryDetailManifestKey } from '~~/shared/utils/gallery-derivatives'
 import { purgeGalleryCache } from '../../utils/cache'
 
 export default eventHandler(async (event) => {
@@ -71,10 +71,9 @@ export default eventHandler(async (event) => {
   }
 
   // Removed rows cannot be served even if derivative cleanup fails.
-  await Promise.allSettled(GALLERY_WIDTHS.map(async (width) => {
-    const key = getGalleryDerivativeKey(id, width)
-    if (key)
-      await blob.delete(key)
+  const derivativeKeys = [...GALLERY_WIDTHS.map(width => getGalleryDerivativeKey(id, width)), getGalleryDetailManifestKey(id)]
+  await Promise.allSettled(derivativeKeys.map(async (key) => {
+    if (key) await blob.delete(key)
   }))
   await purgeGalleryCache(event)
   return { success: true }
