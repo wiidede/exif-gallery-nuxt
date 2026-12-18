@@ -69,4 +69,14 @@ stored = null
 assert.equal((await galleryDerivativeResponse({ ...input, variant: '960.webp' })).status, 404)
 assert.equal((await galleryDerivativeResponse({ ...input, variant: '768.webp' })).status, 404)
 assert.equal(contents.size, 1)
+stored = new Blob([realOnePixel], { type: 'image/webp' })
+for (const width of [1600, 2048]) {
+  const hd = { ...input, variant: `${width}.webp` }
+  assert.equal(getGalleryDerivativeKey('abc_01', width), `gallery-derivatives-v1/abc_01/${width}.webp`)
+  assert.equal((await galleryDerivativeResponse(hd)).status, 200)
+  visible = false
+  assert.equal((await galleryDerivativeResponse(hd)).status, 404)
+  visible = true
+}
+assert.equal((await galleryDerivativeResponse({ ...input, variant: '02048.webp' })).status, 404)
 console.log('Derivative encoding bounds, fixed keys, no redirects, revocation on a warm edge cache, and missing variants passed.')

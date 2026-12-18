@@ -14,6 +14,7 @@ PORTFOLIO = 'https://cigatang.xyz'
 MYSHOTS = 'https://myshots.cigatang.xyz'
 PREFIX = 'gallery-derivatives-v1'
 WIDTHS = {480: 80_000, 960: 160_000}
+DETAIL_WIDTHS = {1600: 350_000, 2048: 550_000}
 ID = re.compile(r'^[a-zA-Z0-9_-]{1,48}$')
 NAME = r'Image-[a-zA-Z0-9_-]{1,48}-(?:jpeg\.jpg|avif\.avif|webp\.webp)'
 PHOTO = re.compile(r'/api/photos/image\?name=(' + NAME + r')(?=&)')
@@ -64,7 +65,7 @@ def public_catalog():
     raise RuntimeError('Catalog is larger than the pilot safety limit')
 
 
-def prepare(name, photo_id, output, temp):
+def prepare(name, photo_id, output, temp, widths):
     path = temp / name
     fetch(f'{MYSHOTS}/photos/{name}', path)
     stats = {'originalBytes': path.stat().st_size, 'variants': {}}
@@ -74,7 +75,7 @@ def prepare(name, photo_id, output, temp):
     with Image.open(path) as source:
         original = ImageOps.exif_transpose(source).convert('RGB')
     original.info.clear()
-    for width, budget in WIDTHS.items():
+    for width, budget in widths.items():
         file = target / f'{width}.webp'
         for scale in (1, 0.85, 0.7, 0.5):
             image = original.copy()
@@ -100,7 +101,21 @@ def main():
     cli.add_argument('--output', type=Path, required=True, help='New private output directory; never put it in Git')
     cli.add_argument('--g318-chapters', action='store_true', help='Also traverse all 23 published G318 chapter pages')
     cli.add_argument('--all-public', action='store_true', help='Prepare every verified public photo, including older uploads')
+    cli.add_argument('--detail-only', action='store_true', help='Generate only 1600/2048 WebP, leaving existing grid variants alone')
+    cli.add_argument('--photo-id', action='append', help='Prepare only this verified public ID; repeat for more than one')
     args = cli.parse_args()
+    widths = DETAIL_WIDTHS if args.detail_only else WIDTHS
+
+    if args.photo_id:
+        if args.all_public or args.g318_chapters:
+            cli.error('--photo-id cannot be combined with either collection option')
+        by_id = {}
+        for name, pid in public_catalog().items():
+            if pid in args.photo_id:
+                by_id.setdefault(pid, name)
+        if set(by_id) != set(args.photo_id):
+            raise RuntimeError('One or more requested IDs are not in the public catalog')
+        return generate(args.output, by_id, widths)
 
     if args.all_public:
         keys = public_catalog()
@@ -109,7 +124,7 @@ def main():
             by_id.setdefault(photo_id, name)
         if not by_id:
             raise RuntimeError('No public photos')
-        return generate(args.output, by_id)
+        return generate(args.output, by_id, widths)
 
     pages = [GalleryPage(fetch(PORTFOLIO + path).decode()) for path in ('/zh/gallery', '/zh/gallery/g318')]
     if args.g318_chapters:
@@ -126,14 +141,14 @@ def main():
     by_id = {keys[name]: name for name in sorted(names)}
     if len(by_id) > 250:
         raise RuntimeError('Too many photos for the pilot')
-    generate(args.output, by_id)
+    generate(args.output, by_id, widths)
 
 
-def generate(output, by_id):
+def generate(output, by_id, widths):
     output.mkdir(mode=0o700)
     results = {}
     with tempfile.TemporaryDirectory(prefix='gallery-originals-') as temp, concurrent.futures.ThreadPoolExecutor(6) as pool:
-        jobs = [pool.submit(prepare, name, pid, output, Path(temp)) for pid, name in by_id.items()]
+        jobs = [pool.submit(prepare, name, pid, output, Path(temp), widths) for pid, name in by_id.items()]
         for job in concurrent.futures.as_completed(jobs):
             try:
                 pid, stats = job.result()
@@ -145,7 +160,7 @@ def generate(output, by_id):
     if len(results) != len(by_id):
         raise RuntimeError(f'Incomplete coverage: {len(results)}/{len(by_id)}')
     (output / 'manifest.json').write_text(json.dumps(results, indent=2) + '\n')
-    print(f'{len(results)} photos, {2 * len(results)} variants, '
+    print(f'{len(results)} photos, {len(widths) * len(results)} variants, '
           f'{sum(v["bytes"] for p in results.values() for v in p["variants"].values()):,} derivative bytes.')
     print('Prepared only. No Cloudflare or original changes.')
 

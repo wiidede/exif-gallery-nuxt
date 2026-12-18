@@ -11,7 +11,8 @@ export async function galleryDerivativeResponse(input: {
   cache?: Pick<Cache, 'match' | 'put'>
 }) {
   const { id, variant, origin, isPublic, getImage, cache } = input
-  const width = variant === '480.webp' ? 480 : variant === '960.webp' ? 960 : undefined
+  const width = variant === '480.webp' ? 480 : variant === '960.webp' ? 960
+    : variant === '1600.webp' ? 1600 : variant === '2048.webp' ? 2048 : undefined
   const key = width && getGalleryDerivativeKey(id, width)
   const response = (body: ReadableStream | null, status = 200) => new Response(body, {
     status,
